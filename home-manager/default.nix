@@ -21,6 +21,7 @@
       zsh-autosuggestions
       zsh-syntax-highlighting
       fzf
+      bun
       zoxide
       direnv
       gitleaks
@@ -59,12 +60,88 @@
       # Ensure user-local bin is in PATH early so user-installed npm global
       # packages (prefix ~/.local) are found before system/nix paths.
       export PATH="$HOME/.local/bin:$PATH"
+        # Bun installation prefix and path
+        export BUN_INSTALL="$HOME/.bun"
+        export PATH="$BUN_INSTALL/bin:$PATH"
     '';
     ".npmrc".text = ''
       # Use a user-local npm prefix so `npm install -g` writes to ~/.local and
       # doesn't try to modify the read-only Nix store.
       prefix = ~/.local
     '';
+    # pipx updater script (used by LaunchAgent)
+  ".local/bin/pipx-updater".text = ''
+      #!/usr/bin/env sh
+      set -euo pipefail
+      UPDATER_LOG="$HOME/.local/.pipx-updater.log"
+      UPDATER_STAMP="$HOME/.local/.pipx-updater.lastrun"
+      PIPX_BIN="${pkgs.pipx}/bin/pipx"
+
+      if [ ! -x "$PIPX_BIN" ]; then
+        PIPX_BIN="$(command -v pipx 2>/dev/null || true)"
+      fi
+
+      if [ -z "$PIPX_BIN" ]; then
+        echo "pipx not found, exiting" >>"$UPDATER_LOG" 2>&1 || true
+        exit 0
+      fi
+
+      # Run the updater logic (idempotent)
+      (
+        "$PIPX_BIN" ensurepath >>"$UPDATER_LOG" 2>&1 || true
+        if ! command -v uv >/dev/null 2>&1; then
+          "$PIPX_BIN" install uv >>"$UPDATER_LOG" 2>&1 || "$PIPX_BIN" upgrade uv >>"$UPDATER_LOG" 2>&1 || true
+        else
+          "$PIPX_BIN" upgrade uv >>"$UPDATER_LOG" 2>&1 || true
+        fi
+        touch "$UPDATER_STAMP" 2>/dev/null || true
+      ) >>"$UPDATER_LOG" 2>&1 || true
+  '';
+
+    # LaunchAgent plist to run the pipx-updater once per day
+  "Library/LaunchAgents/org.user.pipx-updater.plist".text = ''
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+      <dict>
+        <key>Label</key>
+        <string>org.user.pipx-updater</string>
+        <key>ProgramArguments</key>
+        <array>
+          <string>${config.home.homeDirectory}/.local/bin/pipx-updater-run</string>
+        </array>
+        <key>StartInterval</key>
+        <integer>86400</integer>
+        <key>RunAtLoad</key>
+        <true/>
+        <key>StandardOutPath</key>
+  <string>${config.home.homeDirectory}/.local/.pipx-updater.log</string>
+        <key>StandardErrorPath</key>
+        <string>${config.home.homeDirectory}/.local/.pipx-updater.log</string>
+      </dict>
+      </plist>
+    '';
+  };
+
+  # Ensure the LaunchAgent is loaded/unloaded on activation
+  home.activation = {
+    pipxLaunchAgent = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      mkdir -p "${config.home.homeDirectory}/.local/bin" "${config.home.homeDirectory}/Library/LaunchAgents"
+      # Create a small wrapper script outside the Nix store so launchd can exec it directly
+      cat > "${config.home.homeDirectory}/.local/bin/pipx-updater-run" <<'PWR'
+#!/usr/bin/env sh
+exec "${config.home.homeDirectory}/.local/bin/pipx-updater" "$@"
+PWR
+      /bin/chmod 755 "${config.home.homeDirectory}/.local/bin/pipx-updater-run" || true
+      # If launchctl exists on the host, unload any existing agent and load the new one
+      if [ -x /bin/launchctl ] || [ -x /usr/bin/launchctl ]; then
+        LAUNCHCTL=/bin/launchctl
+        [ -x /usr/bin/launchctl ] && LAUNCHCTL=/usr/bin/launchctl
+        "$LAUNCHCTL" bootout gui/$(id -u) "${config.home.homeDirectory}/Library/LaunchAgents/org.user.pipx-updater.plist" 2>/dev/null || true
+        "$LAUNCHCTL" bootstrap gui/$(id -u) "${config.home.homeDirectory}/Library/LaunchAgents/org.user.pipx-updater.plist" || true
+      fi
+    '';
+    # bun is provided via nixpkgs (added to `home.packages`) so no runtime installer
   };
 
 
@@ -90,7 +167,8 @@
         "...." = "cd ../../..";
       };
       initExtra = ''
-        setopt completealiases
+
+  setopt completealiases
         eval "$(starship init zsh)"
         # Add Homebrew to PATH
         export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
@@ -112,18 +190,14 @@
           eval "$(${pkgs.zoxide}/bin/zoxide init zsh)"
         fi
 
-        # direnv (project env management)
-        if [ -x "${pkgs.direnv}/bin/direnv" ]; then
-          eval "$( ${pkgs.direnv}/bin/direnv hook zsh )"
-        fi
-
-        # Lazy initialize pyenv only when entering Python projects to speed up shell startup.
-        export PYENV_ROOT="$HOME/.pyenv"
+  # pyenv lazy-init area
+  # Lazy initialize pyenv only when entering Python projects to speed up shell startup.
+  export PYENV_ROOT="$HOME/.pyenv"
 
         # _pyenv_activate_once: perform one-time initialization of pyenv in this shell
         _pyenv_activate_once() {
           # avoid reinitializing
-          [ -n "${PYENV_ACTIVE-}" ] && return
+          [ -n "$${PYENV_ACTIVE-}" ] && return
           # add pyenv bin to PATH and init
           export PATH="$PYENV_ROOT/bin:$PATH"
           if command -v pyenv 1>/dev/null 2>&1; then
@@ -133,10 +207,12 @@
           fi
         }
 
+
+
         # _maybe_init_pyenv: check for Python project files and initialize lazily
         _maybe_init_pyenv() {
           # If already active, nothing to do
-          [ -n "${PYENV_ACTIVE-}" ] && return
+          [ -n "$${PYENV_ACTIVE-}" ] && return
           # Check for common Python project markers in the current directory
           if [ -f .python-version ] || [ -f pyproject.toml ] || [ -f Pipfile ] || [ -d .venv ]; then
             _pyenv_activate_once
@@ -153,6 +229,12 @@
         # Run once for the current working directory at shell startup (non-blocking)
         _maybe_init_pyenv
 
+
+
+          # direnv (project env management)
+          if [ -x "${pkgs.direnv}/bin/direnv" ]; then
+            eval "$( ${pkgs.direnv}/bin/direnv hook zsh )"
+          fi
         # --- migrated from /etc/zshrc.local ---
         # Enable UTF-8 combining characters support when appropriate
         if [[ ! -x /usr/bin/locale ]] || [[ "$(locale LC_CTYPE)" == "UTF-8" ]]; then
@@ -173,44 +255,34 @@
 
         # Default key bindings and prompt
         bindkey -e || true
-        PS1="%n@%m %1~ %# "
+        # Prefer starship for prompt if installed; only set PS1 fallback when
+        # starship isn't available so we don't override a user-installed prompt.
+        if command -v starship >/dev/null 2>&1; then
+          : # starship already initialized above with `eval "$(starship init zsh)"`
+        else
+          PS1="%n@%m %1~ %# "
+        fi
 
         # Terminal-specific system support (if present)
         [ -r "/etc/zshrc_$TERM_PROGRAM" ] && . "/etc/zshrc_$TERM_PROGRAM"
         # --- end migration ---
 
-        # Ensure pipx is available and use it to install `uv` (astral-sh/uv).
-        # This keeps the uv CLI isolated from global pip and makes it available
-        # for the active Python (pyenv shims / Homebrew python).
-        PIPX_BIN="${pkgs.pipx}/bin/pipx"
-        # prefer the packaged pipx, fall back to any pipx on PATH
-        if [ ! -x "$PIPX_BIN" ]; then
-          PIPX_BIN="$(command -v pipx 2>/dev/null || true)"
-        fi
-        if [ -n "$PIPX_BIN" ]; then
-          # ensure user-local bin is in PATH so pipx-installed apps are found
-          export PATH="$HOME/.local/bin:$PATH"
-          # make sure pipx has its path set up
-          "$PIPX_BIN" ensurepath >/dev/null 2>&1 || true
-          # install or upgrade uv idempotently
-          if ! command -v uv >/dev/null 2>&1; then
-            "$PIPX_BIN" install uv >/dev/null 2>&1 || "$PIPX_BIN" upgrade uv >/dev/null 2>&1 || true
-          else
-            # if uv exists but is older, attempt an upgrade quietly
-            "$PIPX_BIN" upgrade uv >/dev/null 2>&1 || true
-          fi
-        fi
+
+        # pipx updater moved to a LaunchAgent: ~/Library/LaunchAgents/org.user.pipx-updater.plist
+        # This avoids spawning background jobs from interactive shells.
+
 
         # Docker CLI zsh completion: ensure site-functions dir is in fpath
         ZSH_SITE_FUNCS="$HOME/.local/share/zsh/site-functions"
         mkdir -p "$ZSH_SITE_FUNCS"
         fpath=("$ZSH_SITE_FUNCS" $fpath)
 
-        # Safe updater: if the real `docker` CLI is available, generate a
+
+  # Safe updater: if the real `docker` CLI is available, generate a
         # temporary completion file and atomically replace the managed file
         # only when different. This avoids slowing every shell startup and
         # keeps the activation-time managed stub as the authoritative source.
-        if command -v docker >/dev/null 2>&1; then
+  if command -v docker >/dev/null 2>&1; then
           # If the completion file is a symlink (managed by home-manager/Nix),
           # don't try to overwrite it from shell startup — that can trigger an
           # interactive "override" prompt. Only update when the target is a
@@ -227,10 +299,11 @@
               fi
             fi
           fi
-        fi
+  fi
 
-        # Optionally skip expensive completion init and highlighting for fast startup tests
-        if [ -z "${ZSH_FAST_STARTUP-}" ]; then
+
+  # Optionally skip expensive completion init and highlighting for fast startup tests
+        if [ -z "$${ZSH_FAST_STARTUP-}" ]; then
           # Ensure completion system is initialized so new completions are picked up
           autoload -Uz compinit
           compinit -u
@@ -241,7 +314,6 @@
           # Fast startup: skip compinit and syntax highlighting
           :
         fi
-        clear
       '';
     };
 
