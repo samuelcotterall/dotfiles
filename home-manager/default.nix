@@ -15,27 +15,39 @@
     stateVersion = "24.05"; # Please read the comment before changing.
 
     packages = with pkgs; [
-      starship
+      # Shell enhancements
       zsh-history-substring-search
-      pyenv
       zsh-autosuggestions
       zsh-syntax-highlighting
       fzf
-      bun
       zoxide
       direnv
+
+      # Development tools
+      nodejs_22
+      bun
+      yarn
+      pnpm
+      python3
+      pyenv
+      pipx
+
+      # Build tools
+      cmake
+      mkcert
+
+      # Security & code quality
       gitleaks
       pre-commit
-      nodejs_22
-      mkcert
-      cmake
+
+      # CLI tools
       gh
-      yarn
       _1password-cli
-  pipx
-  pkgs.python3
     ];
   };
+
+  # Link Ghostty terminal configuration
+  xdg.configFile."ghostty/config".source = ../.config/ghostty/config;
 
   # Provide a managed fallback docker completion so new shells always have
   # something to source even if the Docker CLI isn't available at activation.
@@ -149,13 +161,42 @@ PWR
     enable = true;
     plugins = with pkgs; [ gh ];
   };
+
   programs.home-manager.enable = true;
+
+  # Starship prompt - cross-shell prompt with sensible defaults
+  programs.starship = {
+    enable = true;
+    enableZshIntegration = true;
+    settings = {
+      add_newline = true;
+      character = {
+        success_symbol = "[➜](bold green)";
+        error_symbol = "[➜](bold red)";
+      };
+      directory = {
+        truncation_length = 3;
+        truncate_to_repo = true;
+      };
+      git_branch = {
+        symbol = " ";
+      };
+      nodejs = {
+        symbol = " ";
+      };
+      python = {
+        symbol = " ";
+      };
+      nix_shell = {
+        symbol = " ";
+      };
+    };
+  };
 
   programs.zsh = {
       enable = true;
       sessionVariables = {
         OP_PLUGIN_ALIASES_SOURCED = 1;
-        GITHUB_TOKEN = "op://Private/Github/token";
         PATH = "/opt/homebrew/bin:/opt/homebrew/sbin:$PATH";
       };
 
@@ -167,9 +208,9 @@ PWR
         "...." = "cd ../../..";
       };
       initExtra = ''
+        setopt completealiases
+        # Note: Starship prompt is initialized via programs.starship.enableZshIntegration
 
-  setopt completealiases
-        eval "$(starship init zsh)"
         # Add Homebrew to PATH
         export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
 

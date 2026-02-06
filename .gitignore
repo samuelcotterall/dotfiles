@@ -1,3 +1,4 @@
+# Local machine-specific configuration
 local.nix
 
 # Devenv
@@ -10,16 +11,10 @@ devenv.local.nix
 # pre-commit
 .pre-commit-config.yaml
 
-# Devenv
-.devenv*
-devenv.local.nix
-
-# direnv
-.direnv
-
-# pre-commit
-.pre-commit-config.yaml
+# Local history
 .history
+
+# macOS
 .DS_Store
 
 # Scan reports (ephemeral) - ignore generated scanner output files
@@ -30,7 +25,9 @@ semgrep-*.json
 detect-secrets-report.json
 detect-secrets-*.json
 detect-secrets-output.json
-# generic reports directory
+
+# Generic reports directory
 scan-reports/
-# keep the detect-secrets baseline committed by default
+
+# Keep the detect-secrets baseline committed by default
 !.secrets.baseline

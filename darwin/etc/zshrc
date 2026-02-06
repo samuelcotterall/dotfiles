@@ -1,0 +1,10 @@
+disable log
+# System-wide zshrc kept minimal. User preferences live in Home Manager.
+
+# Nix daemon environment (system-wide)
+if [ -e "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh" ]; then
+  . "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+fi
+
+# Terminal.app / terminal-specific support (if present)
+[ -r "/etc/zshrc_$TERM_PROGRAM" ] && . "/etc/zshrc_$TERM_PROGRAM"

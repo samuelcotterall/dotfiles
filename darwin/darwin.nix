@@ -18,6 +18,12 @@
     INFOPATH = "/opt/homebrew/share/info:$INFOPATH";
   };
 
+  # Use files from the repository to manage system zsh configuration
+  environment.etc = {
+    "zshrc" = { source = ./etc/zshrc; };
+    "zprofile" = { source = ./etc/zprofile; };
+  };
+
   # Use a custom configuration.nix location.
   # $ darwin-rebuild switch -I darwin-config=$HOME/.config/nixpkgs/darwin/configuration.nix
   environment.darwinConfig = "$HOME/dotfiles/darwin";
@@ -46,37 +52,43 @@
 
   homebrew = {
     enable = true;
-  brews = [ "supabase/tap/supabase" "postgresql" "pnpm" "semgrep" ];
+    # Only keep packages that benefit from Homebrew (taps, services, etc.)
+    # pnpm and semgrep are now managed via home.packages in home-manager
+    brews = [
+      "supabase/tap/supabase"  # Requires tap
+      "postgresql"             # Services integration
+    ];
     casks = [];
-    # Add homebrew to PATH
+    # Clean up unmanaged Homebrew packages on activation
     onActivation.cleanup = "zap";
   };
 
   system = {
-    # defaults = {
-    #   dock = {
-    #     autohide = true;
-    #     orientation = "left";
-    #     show-process-indicators = false;
-    #     show-recents = false;
-    #     static-only = true;
-    #   };
-    #   finder = {
-    #     AppleShowAllExtensions = true;
-    #     FXDefaultSearchScope = "SCcf";
-    #     FXEnableExtensionChangeWarning = false;
-    #     ShowPathbar = true;
-    #   };
-    #   NSGlobalDomain = {
-    #     AppleKeyboardUIMode = 3;
-    #     "com.apple.keyboard.fnState" = true;
-    #     NSAutomaticWindowAnimationsEnabled = false;
-    #     NSWindowShouldDragOnGesture = true;
-    #   };
-    # };
-    # keyboard = {
-    #   enableKeyMapping = true;
-    #   remapCapsLockToControl = true;
-    # };
+    # macOS system defaults - declaratively manage system preferences
+    defaults = {
+      dock = {
+        autohide = true;
+        orientation = "left";
+        show-process-indicators = false;
+        show-recents = false;
+        static-only = true;
+      };
+      finder = {
+        AppleShowAllExtensions = true;
+        FXDefaultSearchScope = "SCcf";  # Search current folder by default
+        FXEnableExtensionChangeWarning = false;
+        ShowPathbar = true;
+      };
+      NSGlobalDomain = {
+        AppleKeyboardUIMode = 3;  # Full keyboard access for all controls
+        "com.apple.keyboard.fnState" = true;  # Use F1, F2, etc. as standard function keys
+        NSAutomaticWindowAnimationsEnabled = false;
+        NSWindowShouldDragOnGesture = true;  # Drag windows from any part
+      };
+    };
+    keyboard = {
+      enableKeyMapping = true;
+      remapCapsLockToControl = true;
+    };
   };
 }

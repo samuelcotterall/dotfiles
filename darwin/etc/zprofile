@@ -1,0 +1,10 @@
+# System-wide profile for interactive zsh(1) login shells.
+# Keep this minimal; user preferences should live in Home Manager.
+
+if [ -z "$LANG" ]; then
+        export LANG=C.UTF-8
+fi
+
+if [ -x /usr/libexec/path_helper ]; then
+        eval `/usr/libexec/path_helper -s`
+fi
