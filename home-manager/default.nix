@@ -43,6 +43,7 @@
       # CLI tools
       gh
       _1password-cli
+      yt-dlp
     ];
   };
 
