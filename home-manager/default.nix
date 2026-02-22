@@ -31,6 +31,7 @@
       python3
       pyenv
       pipx
+      rustup
 
       # Build tools
       cmake
@@ -154,6 +155,42 @@ PWR
         "$LAUNCHCTL" bootstrap gui/$(id -u) "${config.home.homeDirectory}/Library/LaunchAgents/org.user.pipx-updater.plist" || true
       fi
     '';
+    # Initialize rustup toolchain for user via activation (idempotent)
+    rustupToolchain = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      # Ensure ~/.local/bin and ~/.cargo/bin exist
+      mkdir -p "${config.home.homeDirectory}/.local/bin" "${config.home.homeDirectory}/.cargo/bin"
+
+      # Prefer the Nix-provided rustup binary, fallback to any in PATH
+      if [ -x "${pkgs.rustup}/bin/rustup" ]; then
+        RUSTUP="${pkgs.rustup}/bin/rustup"
+      else
+        RUSTUP="$(command -v rustup 2>/dev/null || true)"
+      fi
+
+      # If rustup isn't available, skip (rustup is provided via home.packages so this is unlikely)
+      if [ -z "$RUSTUP" ]; then
+        echo "rustup not found, skipping rustup activation" >/dev/stderr || true
+        exit 0
+      fi
+
+      # If no active toolchain is configured, try to set up the stable toolchain non-interactively
+      if ! "$RUSTUP" show active-toolchain >/dev/null 2>&1; then
+        # Use rustup to install and set the default stable toolchain
+        "$RUSTUP" toolchain install stable --no-self-update --allow-downgrade >>"${config.home.homeDirectory}/.rustup-activation.log" 2>&1 || true
+        "$RUSTUP" default stable >>"${config.home.homeDirectory}/.rustup-activation.log" 2>&1 || true
+      else
+        # Update existing toolchain
+        "$RUSTUP" update >>"${config.home.homeDirectory}/.rustup-activation.log" 2>&1 || true
+      fi
+
+      # Create shims in ~/.local/bin so tools are on PATH early (zshenv already prepends ~/.local/bin)
+      for exe in rustc cargo rustfmt clippy; do
+        if [ -x "${config.home.homeDirectory}/.cargo/bin/$exe" ]; then
+          ln -sf "${config.home.homeDirectory}/.cargo/bin/$exe" "${config.home.homeDirectory}/.local/bin/$exe" || true
+        fi
+      done
+    '';
+    # bun is provided via nixpkgs (added to `home.packages`) so no runtime installer
     # bun is provided via nixpkgs (added to `home.packages`) so no runtime installer
   };
 

@@ -47,6 +47,8 @@
           ({ pkgs, ... }: {
               nixpkgs.overlays = [
                 rust-overlay.overlays.default
+                # Provide compatibility alias for renamed package attribute
+                (final: prev: if prev ? _1password-cli then { _1password = prev._1password-cli; } else { });
                 # Disable flaky tests in click-option-group (semgrep dependency) to unblock builds.
                 (final: prev: {
                   python3Packages = prev.python3Packages // {

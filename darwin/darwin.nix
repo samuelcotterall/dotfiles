@@ -63,32 +63,5 @@
     onActivation.cleanup = "zap";
   };
 
-  system = {
-    # macOS system defaults - declaratively manage system preferences
-    defaults = {
-      dock = {
-        autohide = true;
-        orientation = "bottom";
-        show-process-indicators = true;
-        show-recents = false;
-        static-only = true;
-      };
-      # finder = {
-      #   AppleShowAllExtensions = true;
-      #   FXDefaultSearchScope = "SCcf";  # Search current folder by default
-      #   FXEnableExtensionChangeWarning = false;
-      #   ShowPathbar = true;
-      # };
-      # NSGlobalDomain = {
-      #   AppleKeyboardUIMode = 3;  # Full keyboard access for all controls
-      #   "com.apple.keyboard.fnState" = true;  # Use F1, F2, etc. as standard function keys
-      #   NSAutomaticWindowAnimationsEnabled = false;
-      #   NSWindowShouldDragOnGesture = true;  # Drag windows from any part
-      # };
-    };
-    # keyboard = {
-    #   enableKeyMapping = true;
-    #   remapCapsLockToControl = true;
-    # };
-  };
+  system = {};
 }
