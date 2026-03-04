@@ -7,6 +7,12 @@
   ];
 
   nixpkgs.config.allowUnfree = true;
+  nixpkgs.overlays = [
+    (final: prev:
+      if prev ? "_1password-cli"
+      then { _1password = prev."_1password-cli"; }
+      else { })
+  ];
 
   home = {
 
@@ -19,6 +25,7 @@
       zsh-history-substring-search
       zsh-autosuggestions
       zsh-syntax-highlighting
+      zsh-you-should-use
       fzf
       zoxide
       direnv
@@ -56,7 +63,7 @@
   # The runtime updater in `programs.zsh.initExtra` will replace this stub
   # atomically when a real `docker completion zsh` is available.
   home.file = {
-  ".local/share/zsh/site-functions/_docker".text = ''
+    ".local/share/zsh/site-functions/_docker".text = ''
     # Home Manager managed stub for docker completion
     # If the real Docker CLI is available the runtime updater will replace this
     # file with the full completion script; this stub gives a minimal useful
@@ -66,7 +73,7 @@
     }
     compdef _docker docker
     '';
-      ".zshenv".text = ''
+    ".zshenv".text = ''
     # Prepend the user site-functions directory to fpath early so compinit can
     # autoload completions managed by Home Manager (e.g. _docker). This runs for
     # all zsh shells before other init files.
@@ -74,6 +81,9 @@
       # Ensure user-local bin is in PATH early so user-installed npm global
       # packages (prefix ~/.local) are found before system/nix paths.
       export PATH="$HOME/.local/bin:$PATH"
+      # pnpm global binaries location (`pnpm i -g`)
+      export PNPM_HOME="$HOME/.local/share/pnpm"
+      export PATH="$PNPM_HOME:$PATH"
         # Bun installation prefix and path
         export BUN_INSTALL="$HOME/.bun"
         export PATH="$BUN_INSTALL/bin:$PATH"
@@ -83,37 +93,8 @@
       # doesn't try to modify the read-only Nix store.
       prefix = ~/.local
     '';
-    # pipx updater script (used by LaunchAgent)
-  ".local/bin/pipx-updater".text = ''
-      #!/usr/bin/env sh
-      set -euo pipefail
-      UPDATER_LOG="$HOME/.local/.pipx-updater.log"
-      UPDATER_STAMP="$HOME/.local/.pipx-updater.lastrun"
-      PIPX_BIN="${pkgs.pipx}/bin/pipx"
-
-      if [ ! -x "$PIPX_BIN" ]; then
-        PIPX_BIN="$(command -v pipx 2>/dev/null || true)"
-      fi
-
-      if [ -z "$PIPX_BIN" ]; then
-        echo "pipx not found, exiting" >>"$UPDATER_LOG" 2>&1 || true
-        exit 0
-      fi
-
-      # Run the updater logic (idempotent)
-      (
-        "$PIPX_BIN" ensurepath >>"$UPDATER_LOG" 2>&1 || true
-        if ! command -v uv >/dev/null 2>&1; then
-          "$PIPX_BIN" install uv >>"$UPDATER_LOG" 2>&1 || "$PIPX_BIN" upgrade uv >>"$UPDATER_LOG" 2>&1 || true
-        else
-          "$PIPX_BIN" upgrade uv >>"$UPDATER_LOG" 2>&1 || true
-        fi
-        touch "$UPDATER_STAMP" 2>/dev/null || true
-      ) >>"$UPDATER_LOG" 2>&1 || true
-  '';
-
-    # LaunchAgent plist to run the pipx-updater once per day
-  "Library/LaunchAgents/org.user.pipx-updater.plist".text = ''
+    # LaunchAgent plist to run the pipx updater once per day.
+    "Library/LaunchAgents/org.user.pipx-updater.plist".text = ''
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
       <plist version="1.0">
@@ -122,14 +103,12 @@
         <string>org.user.pipx-updater</string>
         <key>ProgramArguments</key>
         <array>
-          <string>${config.home.homeDirectory}/.local/bin/pipx-updater-run</string>
+          <string>${config.home.homeDirectory}/.local/bin/pipx-updater</string>
         </array>
         <key>StartInterval</key>
         <integer>86400</integer>
-        <key>RunAtLoad</key>
-        <true/>
         <key>StandardOutPath</key>
-  <string>${config.home.homeDirectory}/.local/.pipx-updater.log</string>
+        <string>${config.home.homeDirectory}/.local/.pipx-updater.log</string>
         <key>StandardErrorPath</key>
         <string>${config.home.homeDirectory}/.local/.pipx-updater.log</string>
       </dict>
@@ -137,22 +116,41 @@
     '';
   };
 
-  # Ensure the LaunchAgent is loaded/unloaded on activation
+  # Ensure the LaunchAgent is available on activation.
   home.activation = {
     pipxLaunchAgent = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       mkdir -p "${config.home.homeDirectory}/.local/bin" "${config.home.homeDirectory}/Library/LaunchAgents"
-      # Create a small wrapper script outside the Nix store so launchd can exec it directly
-      cat > "${config.home.homeDirectory}/.local/bin/pipx-updater-run" <<'PWR'
+      # Keep a launchd-executable updater script outside the Nix store.
+      cat > "${config.home.homeDirectory}/.local/bin/pipx-updater" <<'PIPXUPDATER'
 #!/usr/bin/env sh
-exec "${config.home.homeDirectory}/.local/bin/pipx-updater" "$@"
-PWR
-      /bin/chmod 755 "${config.home.homeDirectory}/.local/bin/pipx-updater-run" || true
-      # If launchctl exists on the host, unload any existing agent and load the new one
+set -eu
+
+UPDATER_LOG="$HOME/.local/.pipx-updater.log"
+PIPX_BIN="${pkgs.pipx}/bin/pipx"
+
+if [ ! -x "$PIPX_BIN" ]; then
+  PIPX_BIN="$(command -v pipx 2>/dev/null || true)"
+fi
+
+if [ -z "$PIPX_BIN" ]; then
+  echo "pipx not found, skipping updater" >>"$UPDATER_LOG" 2>&1 || true
+  exit 0
+fi
+
+{
+  "$PIPX_BIN" ensurepath || true
+  "$PIPX_BIN" install --force uv || "$PIPX_BIN" upgrade uv || true
+} >>"$UPDATER_LOG" 2>&1
+PIPXUPDATER
+      /bin/chmod 755 "${config.home.homeDirectory}/.local/bin/pipx-updater" || true
+
+      # Bootstrap once; avoid bootout/bootstrap on every activation.
       if [ -x /bin/launchctl ] || [ -x /usr/bin/launchctl ]; then
         LAUNCHCTL=/bin/launchctl
         [ -x /usr/bin/launchctl ] && LAUNCHCTL=/usr/bin/launchctl
-        "$LAUNCHCTL" bootout gui/$(id -u) "${config.home.homeDirectory}/Library/LaunchAgents/org.user.pipx-updater.plist" 2>/dev/null || true
-        "$LAUNCHCTL" bootstrap gui/$(id -u) "${config.home.homeDirectory}/Library/LaunchAgents/org.user.pipx-updater.plist" || true
+        if ! "$LAUNCHCTL" print "gui/$(id -u)/org.user.pipx-updater" >/dev/null 2>&1; then
+          "$LAUNCHCTL" bootstrap "gui/$(id -u)" "${config.home.homeDirectory}/Library/LaunchAgents/org.user.pipx-updater.plist" || true
+        fi
       fi
     '';
     # Initialize rustup toolchain for user via activation (idempotent)
@@ -191,9 +189,7 @@ PWR
       done
     '';
     # bun is provided via nixpkgs (added to `home.packages`) so no runtime installer
-    # bun is provided via nixpkgs (added to `home.packages`) so no runtime installer
   };
-
 
   programs._1password-shell-plugins = {
     enable = true;
@@ -207,7 +203,7 @@ PWR
     enable = true;
     enableZshIntegration = true;
     settings = {
-      add_newline = true;
+      add_newline = false;
       character = {
         success_symbol = "[➜](bold green)";
         error_symbol = "[➜](bold red)";
@@ -232,20 +228,20 @@ PWR
   };
 
   programs.zsh = {
-      enable = true;
-      sessionVariables = {
-        OP_PLUGIN_ALIASES_SOURCED = 1;
-        PATH = "/opt/homebrew/bin:/opt/homebrew/sbin:$PATH";
-      };
+    enable = true;
+    sessionVariables = {
+      OP_PLUGIN_ALIASES_SOURCED = 1;
+      PATH = "/opt/homebrew/bin:/opt/homebrew/sbin:$PATH";
+    };
 
-      shellAliases = {
-        gh = "op plugin run -- gh";
-        h2 = "$(npm prefix -s)/node_modules/.bin/shopify hydrogen";
-        ".." = "cd ..";
-        "..." = "cd ../..";
-        "...." = "cd ../../..";
-      };
-      initExtra = ''
+    shellAliases = {
+      gh = "op plugin run -- gh";
+      h2 = "$(npm prefix -s)/node_modules/.bin/shopify hydrogen";
+      ".." = "cd ..";
+      "..." = "cd ../..";
+      "...." = "cd ../../..";
+    };
+    initExtra = ''
         setopt completealiases
         # Note: Starship prompt is initialized via programs.starship.enableZshIntegration
 
@@ -263,6 +259,9 @@ PWR
         source ${pkgs.zsh-history-substring-search}/share/zsh-history-substring-search/zsh-history-substring-search.zsh
         bindkey '^[[A' history-substring-search-up
         bindkey '^[[B' history-substring-search-down
+
+        # you-should-use (suggest aliases when typing full commands)
+        source ${pkgs.zsh-you-should-use}/share/zsh/plugins/you-should-use/you-should-use.plugin.zsh
 
         # zoxide (fast directory jumping)
         if [ -x "${pkgs.zoxide}/bin/zoxide" ]; then
@@ -393,7 +392,7 @@ PWR
           # Fast startup: skip compinit and syntax highlighting
           :
         fi
-      '';
-    };
+    '';
+  };
 
 }

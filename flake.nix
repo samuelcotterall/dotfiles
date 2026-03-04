@@ -12,7 +12,7 @@
       url = "github:LnL7/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-     rust-overlay = {
+    rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
@@ -28,7 +28,10 @@
     allowed-unfree-packages = [
       "1password-cli"
     ];
-    darwinSystem = {user, arch ? "aarch64-darwin"}:
+    darwinSystem = {
+      user,
+      arch ? "aarch64-darwin",
+    }:
       nix-darwin.lib.darwinSystem {
         system = arch;
         modules = [
@@ -38,7 +41,9 @@
             _module.args = { inherit inputs; };
             # home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
-            home-manager.extraSpecialArgs = {inherit allowed-unfree-packages user inputs;};
+            home-manager.extraSpecialArgs = {
+              inherit allowed-unfree-packages user inputs;
+            };
             home-manager.backupFileExtension = "backup";
             home-manager.users.${user} = import ./home-manager;
             users.users.${user}.home = "/Users/${user}";
@@ -47,12 +52,10 @@
           ({ pkgs, ... }: {
               nixpkgs.overlays = [
                 rust-overlay.overlays.default
-                # Provide compatibility alias for renamed package attribute
-                (final: prev: if prev ? _1password-cli then { _1password = prev._1password-cli; } else { });
                 # Disable flaky tests in click-option-group (semgrep dependency) to unblock builds.
                 (final: prev: {
                   python3Packages = prev.python3Packages // {
-                    click-option-group = prev.python3Packages.click-option-group.overrideAttrs (_: {
+                    "click-option-group" = prev.python3Packages."click-option-group".overrideAttrs (_: {
                       doCheck = false;
                     });
                   };
@@ -61,14 +64,19 @@
             environment.systemPackages = [ pkgs.rust-bin.stable.latest.default ];
           })
         ];
-        specialArgs = {inherit allowed-unfree-packages user;};
+        specialArgs = { inherit allowed-unfree-packages user; };
       };
-  in
-  {
+  in {
     darwinConfigurations = {
       "mbp" = darwinSystem {
         user = "samuelcotterall";
       };
+    };
+    formatter = {
+      aarch64-darwin = nixpkgs.legacyPackages.aarch64-darwin.alejandra;
+      x86_64-darwin = nixpkgs.legacyPackages.x86_64-darwin.alejandra;
+      x86_64-linux = nixpkgs.legacyPackages.x86_64-linux.alejandra;
+      aarch64-linux = nixpkgs.legacyPackages.aarch64-linux.alejandra;
     };
   };
 }

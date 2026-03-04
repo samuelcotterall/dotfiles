@@ -63,5 +63,11 @@
     onActivation.cleanup = "zap";
   };
 
-  system = {};
+  system = {
+    defaults = {
+      dock = {
+        static-only = false;
+      };
+    };
+  };
 }

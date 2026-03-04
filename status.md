@@ -1,15 +1,14 @@
 **Project Status**
 
-- **Progress:** Added `yt-dlp` to Home Manager (`home-manager/default.nix`). Enabled Dock process indicators in `darwin/darwin.nix`, applied via `darwin-rebuild`, and restarted the Dock.
+- **Progress:** Reviewed Dock behavior regression and identified prior `static-only = true` as the root cause of non-persistent Dock items.
 - **Changes made:**
-  - `home-manager/default.nix`: added `yt-dlp` to `home.packages`.
-  - `darwin/darwin.nix`: set `system.defaults.dock.show-process-indicators = true` and applied the change.
+  - `darwin/darwin.nix`: explicitly set `system.defaults.dock.static-only = false` so manually added Dock items persist.
 
 **Recent Conversations / Actions**
 
 - Added `yt-dlp` as a globally-available package (via Nix/Home Manager).
-- Discussed reverting Dock/system settings; created a todo plan to find/restore an earlier commit and re-apply configuration if desired.
-- Enabled Dock status indicators and applied the configuration with:
+- Investigated Dock persistence regression and traced it to an earlier `system.defaults.dock.static-only = true` setting.
+- To apply the Dock persistence fix:
 
 ```bash
 darwin-rebuild switch --flake .#mbp
@@ -20,11 +19,9 @@ killall Dock
 
 **Next Steps**
 
-- **Find previous commit:** Run `git log -- darwin/darwin.nix` to locate the commit with the prior Dock/system settings.
-- **Restore config file(s):** Use `git checkout <commit> -- darwin/darwin.nix` (and any other changed files), then commit the revert.
-- **Apply configuration:** Run `darwin-rebuild switch --flake .#mbp` to apply the restored configuration.
-- **Restart Dock / services:** Run `killall Dock` to immediately pick up Dock defaults; log out/in or reboot if deeper system defaults still need an activation step.
-- **Verify:** Confirm the Dock and other system preferences match expectations; inspect `~/Library/Preferences` or run `defaults read` for troubleshooting.
+- **Apply configuration:** Run `darwin-rebuild switch --flake .#mbp`.
+- **Restart Dock:** Run `killall Dock` so the updated `static-only` value takes effect immediately.
+- **Verify:** Add an app to the Dock and confirm it remains after Dock restarts.
 
 **Quick file references**
 
